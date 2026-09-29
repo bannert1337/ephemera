@@ -4,6 +4,9 @@
 # Stage 1: Dependencies and Build Environment
 FROM node:22-alpine AS build-env
 
+# Prevent Playwright from downloading browsers during pnpm install
+ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
+
 # Install build dependencies for native modules (better-sqlite3)
 RUN apk add --no-cache python3 make g++ gcc musl-dev
 
@@ -19,7 +22,7 @@ COPY packages/ ./packages/
 
 # Install all dependencies (including devDependencies for build)
 # This creates proper workspace symlinks
-RUN pnpm install --frozen-lockfile
+RUN pnpm install --frozen-lockfile --ignore-scripts
 
 # Build all packages sequentially to ensure proper dependency resolution
 # Use tsc --build --force to ensure clean builds (no stale incremental data)
@@ -29,6 +32,9 @@ RUN cd packages/shared && npx tsc --build --force && cd ../.. && \
 
 # Stage 2: Production Dependencies
 FROM node:22-alpine AS prod-deps
+
+# Prevent Playwright from downloading browsers during pnpm install
+ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 
 # Install build dependencies for native modules
 RUN apk add --no-cache python3 make g++ gcc musl-dev
@@ -42,7 +48,7 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/ ./packages/
 
 # Install only production dependencies
-RUN pnpm install --frozen-lockfile --prod
+RUN pnpm install --frozen-lockfile --prod --ignore-scripts
 
 # Force rebuild better-sqlite3 with node-gyp
 RUN cd /app/node_modules/.pnpm/better-sqlite3@11.10.0/node_modules/better-sqlite3 && \
@@ -51,8 +57,11 @@ RUN cd /app/node_modules/.pnpm/better-sqlite3@11.10.0/node_modules/better-sqlite
 # Stage 3: Production Runtime
 FROM node:22-alpine AS runtime
 
-# Install packages needed for PUID/PGID support
-RUN apk add --no-cache shadow su-exec
+# Install packages needed for PUID/PGID support and Chromium for Playwright
+RUN apk add --no-cache shadow su-exec chromium nss freetype freetype-dev harfbuzz ca-certificates ttf-freefont
+
+ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
+ENV PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium-browser
 
 # Create non-root user
 RUN addgroup -g 1001 -S nodejs && \
